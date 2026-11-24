@@ -1,6 +1,6 @@
 ﻿# 🧭 Design Decisions and Full Results
 
-This file holds the detail behind the README. It grows with every deliverable. Last updated: Deliverable 1.
+This file holds the detail behind the README. It grows with every deliverable. Last updated: Deliverable 2.
 
 ---
 
@@ -27,7 +27,6 @@ This file holds the detail behind the README. It grows with every deliverable. L
 | Is the raw JSON stored unchanged? | ✅ Yes: checked 2 degree signs and 0 garbled characters |
 | How are recent days loaded? | ✅ The forecast address with past_days=21: 9 rows per run, one per city |
 | Does a second recent-days run add rows? | ✅ No: same day, 9 skipped, 0 added |
-| How many rows are in bronze now? | ✅ 216: 198 history and 18 forecast (two runs of 9) |
 | Do the two sources agree? | ✅ Mostly: for Cape Town, 4 of 5 overlapping days were equal and 1 differed by 0.1 degrees (maximum temperature and rain only) |
 
 **What went wrong, and the fix:**
@@ -35,7 +34,30 @@ This file holds the detail behind the README. It grows with every deliverable. L
 - A 14-day look-back left 1 and 2 November missing once the run was 3 days later, so it was raised to 21 days
 - Hand-counted file sizes were wrong several times, so sizes are now measured by a script
 
-**Not known yet:** whether old values are ever revised, and how many past days the forecast address allows beyond 21.
+---
+
+## 🧹 Deliverable 2: Clean into silver
+
+| Question | Answer |
+|---|---|
+| What does silver hold? | ✅ Table `weather_daily`: city, province, date, temp_max_c, temp_min_c, rain_mm, wind_max_kmh, source, bronze_ingested_at, three flags and silver_loaded_at |
+| How many rows? | ✅ 6237: one per city per day, 9 cities, 2025-01-01 to 2026-11-24 |
+| Any duplicate city-days? | ✅ No: 0 |
+| Any flagged rows? | ✅ No: 0 (missing value, min above max, negative rain or wind) |
+| First run? | ✅ Read 216 bronze rows, built 6174 days (686 x 9) |
+| Second run? | ✅ Read 0 bronze rows, silver stayed at 6174 |
+| New bronze data? | ✅ 9 new rows: silver read only those, built 198 days, added 63 new days and updated the existing ones (6237 rows) |
+| Which source wins? | ✅ The newest row: 5976 rows are archive and 261 are forecast. Cape Town on 28 to 30 October is from the forecast |
+
+**What went wrong, and the fix:**
+
+- `Add-Content` ran twice and made the script twice as long (7452 bytes, 193 lines), so the file was replaced with `Set-Content` and part 2 was added once
+
+**Not known yet:**
+
+- Whether old values are ever revised, and how many past days the forecast address allows beyond 21
+- Whether the updated days really changed in value
+- A bronze row with an `ingested_at` older than the silver watermark would be missed (not tested)
 
 ---
 
@@ -45,8 +67,12 @@ This file holds the detail behind the README. It grows with every deliverable. L
 - Every API call sends timezone=Africa/Johannesburg, because the default is GMT
 - Bronze keeps each API response unchanged, with an ingested_at time and a source (archive or forecast)
 - Bronze is append only: a request window already stored with status 200 is skipped, so the pipeline is safe to run twice
-- The same day can appear more than once in bronze, so silver will keep one row per city per day
+- The same day can appear more than once in bronze, so silver keeps one row per city per day
 - Today is worked out in South African time (UTC+2), because the container clock is UTC
+- Silver uses only bronze rows with status 200
+- When a day appears more than once, the row with the newest ingested_at wins, and a MERGE updates an existing day only if the new row is newer
+- Silver remembers the newest bronze ingested_at it has used, and reads only newer bronze rows
+- Bad rows are flagged, not deleted
 - Tests run on a saved sample, never on the real API
 - Data lives in a mounted folder outside the container, and is never uploaded to GitHub
 - Weather only for now: ZAR exchange rates are untested, so they are a later extension

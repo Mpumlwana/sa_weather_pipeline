@@ -18,13 +18,14 @@ sa_weather_pipeline/
 ├── README.md             # You are here
 ├── data/                 # Delta tables (not uploaded to GitHub)
 │   ├── bronze/           # weather_raw: raw API responses, never edited
-│   ├── silver/           # Planned: cleaned data
+│   ├── silver/           # weather_daily: one clean row per city per day
 │   └── gold/             # Planned: summary tables
 ├── src/
 │   ├── cities.csv        # The 9 cities, one per province
 │   ├── common.py         # Shared settings and the Spark session
 │   ├── ingest_bronze.py  # History: one month per city, from January 2025
-│   └── ingest_recent.py  # Recent days: last 21 days plus today
+│   ├── ingest_recent.py  # Recent days: last 21 days plus today
+│   └── build_silver.py   # Bronze to silver: only new rows, MERGE
 ├── tests/                # Planned: automated tests
 └── docs/                 # Reflections and design decisions
 ```
@@ -37,7 +38,7 @@ sa_weather_pipeline/
 |---|---|---|
 | 0 | 🧪 Feasibility test: API, Spark + Delta in Docker, design decisions | ✅ Done |
 | 1 | 📥 Ingest into bronze, unchanged (Python): history plus recent days | ✅ Done |
-| 2 | 🧹 Clean into silver (PySpark, Delta) | ⬜ Not Started |
+| 2 | 🧹 Clean into silver (PySpark, Delta): one row per city per day | ✅ Done |
 | 3 | 🏅 Gold summary tables (PySpark, Delta) | ⬜ Not Started |
 | 4 | 🛡️ Data quality checks, tests on every push, architecture diagram | ⬜ Not Started |
 
@@ -49,17 +50,23 @@ sa_weather_pipeline/
 
 - ✅ The Open-Meteo forecast and history endpoints both return data
 - ❌ Spark 4.2.0 with Delta 4.4.1 fails on Windows (needs winutils.exe), ✅ but works in a Linux Docker container
-- ✅ The data survives the container: a mounted folder kept 3 Delta versions
-- ✅ A second run did not duplicate rows (the table kept 5 rows)
+- ✅ The data survives the container, and a second run did not duplicate rows
 - 📝 [Reflection](docs/reflection_deliverable_0.md)
 
 ### 📥 Deliverable 1: Ingest into bronze
 
 - ✅ 198 history rows (22 months for 9 cities). A second run skipped 198 and added 0
 - ✅ Recent days from the forecast address (past_days=21): 9 rows per run. A second run on the same day added 0
-- ✅ 216 rows in bronze (198 history and 18 forecast), raw JSON stored unchanged
-- ✅ For Cape Town, 4 of 5 overlapping days matched exactly between the two sources and 1 differed by 0.1 degrees
-- 📝 [Reflection](docs/reflection_deliverable_1.md) · [Full results and decisions](docs/design_decisions.md)
+- ✅ Raw JSON stored unchanged. For Cape Town, 4 of 5 overlapping days matched exactly between the two sources and 1 differed by 0.1 degrees
+- 📝 [Reflection](docs/reflection_deliverable_1.md)
+
+### 🧹 Deliverable 2: Clean into silver
+
+- ✅ 6237 silver rows: one per city per day, 2025-01-01 to 2026-11-24, with 0 duplicates and 0 flagged rows
+- ✅ First run read 216 bronze rows and built 6174 days. A second run read 0 rows and changed nothing
+- ✅ When 9 new bronze rows arrived, silver read only those, added 63 new days and updated the days it already had
+- ✅ When a day is in both sources, the newest row wins (5976 archive rows and 261 forecast rows)
+- 📝 [Reflection](docs/reflection_deliverable_2.md) · [Full results and decisions](docs/design_decisions.md)
 
 ---
 
@@ -89,8 +96,12 @@ Planned, not built yet: `pytest` · GitHub Actions
    ```powershell
    docker run --rm -v C:\projects\sa_weather_pipeline:/app -v sa-ivy-cache:/root/.ivy2.5.2 sa-weather-pipeline python src/ingest_recent.py
    ```
+5. Build silver (reads only the bronze rows it has not used yet):
+   ```powershell
+   docker run --rm -v C:\projects\sa_weather_pipeline:/app -v sa-ivy-cache:/root/.ivy2.5.2 sa-weather-pipeline python src/build_silver.py
+   ```
 
-Running either command twice on the same day adds nothing.
+Running any of these twice on the same day adds nothing.
 
 ---
 
