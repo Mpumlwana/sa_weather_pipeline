@@ -1,6 +1,6 @@
 ﻿# 🧭 Design Decisions and Full Results
 
-This file holds the detail behind the README. It grows with every deliverable. Last updated: Deliverable 2.
+This file holds the detail behind the README. It grows with every deliverable. Last updated: Deliverable 3.
 
 ---
 
@@ -61,6 +61,22 @@ This file holds the detail behind the README. It grows with every deliverable. L
 
 ---
 
+## 🏅 Deliverable 3: Gold tables (star schema)
+
+| Question | Answer |
+|---|---|
+| Which tables? | ✅ `dim_city` (9 rows), `dim_date` (730 days: all of 2025 and 2026), `fact_weather_daily` (6237 rows), `weather_monthly` (207 rows) |
+| Do all fact rows find their city and date? | ✅ Yes: 0 without a city, 0 without a date |
+| Which months are incomplete? | ✅ November 2026 for all 9 cities (9 rows), marked with `is_complete_month` |
+| Do monthly totals match silver? | ✅ Cape Town rain for October 2026: 43.7 mm in gold and in silver |
+| Is a second run the same? | ✅ Yes: the same four counts |
+
+**Our definitions:** a rain day is 1 mm of rain or more. Seasons are for the southern hemisphere (summer December to February, autumn March to May, winter June to August, spring September to November). We did not check these against an official standard.
+
+**Not known yet:** how well these tables work in Power BI (Project 3).
+
+---
+
 ## 📐 Design decisions so far
 
 - Spark and Delta run in a Linux container, with exact versions pinned
@@ -73,6 +89,9 @@ This file holds the detail behind the README. It grows with every deliverable. L
 - When a day appears more than once, the row with the newest ingested_at wins, and a MERGE updates an existing day only if the new row is newer
 - Silver remembers the newest bronze ingested_at it has used, and reads only newer bronze rows
 - Bad rows are flagged, not deleted
+- Gold is a star schema: one fact table and two dimensions, joined by a city_key and a date_key (a number like 20261124)
+- Gold is rebuilt completely from silver on every run (overwrite), so a second run gives the same result
+- Incomplete months are marked, and forecast days are marked, so reports do not mistake them for final data
 - Tests run on a saved sample, never on the real API
 - Data lives in a mounted folder outside the container, and is never uploaded to GitHub
 - Weather only for now: ZAR exchange rates are untested, so they are a later extension

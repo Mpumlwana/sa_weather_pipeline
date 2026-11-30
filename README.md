@@ -19,13 +19,14 @@ sa_weather_pipeline/
 ├── data/                 # Delta tables (not uploaded to GitHub)
 │   ├── bronze/           # weather_raw: raw API responses, never edited
 │   ├── silver/           # weather_daily: one clean row per city per day
-│   └── gold/             # Planned: summary tables
+│   └── gold/             # Star schema: dim_city, dim_date, fact_weather_daily, weather_monthly
 ├── src/
 │   ├── cities.csv        # The 9 cities, one per province
 │   ├── common.py         # Shared settings and the Spark session
 │   ├── ingest_bronze.py  # History: one month per city, from January 2025
 │   ├── ingest_recent.py  # Recent days: last 21 days plus today
-│   └── build_silver.py   # Bronze to silver: only new rows, MERGE
+│   ├── build_silver.py   # Bronze to silver: only new rows, MERGE
+│   └── build_gold.py     # Silver to gold: star schema for Project 3
 ├── tests/                # Planned: automated tests
 └── docs/                 # Reflections and design decisions
 ```
@@ -39,7 +40,7 @@ sa_weather_pipeline/
 | 0 | 🧪 Feasibility test: API, Spark + Delta in Docker, design decisions | ✅ Done |
 | 1 | 📥 Ingest into bronze, unchanged (Python): history plus recent days | ✅ Done |
 | 2 | 🧹 Clean into silver (PySpark, Delta): one row per city per day | ✅ Done |
-| 3 | 🏅 Gold summary tables (PySpark, Delta) | ⬜ Not Started |
+| 3 | 🏅 Gold star schema and monthly summary (PySpark, Delta) | ✅ Done |
 | 4 | 🛡️ Data quality checks, tests on every push, architecture diagram | ⬜ Not Started |
 
 ---
@@ -66,7 +67,15 @@ sa_weather_pipeline/
 - ✅ First run read 216 bronze rows and built 6174 days. A second run read 0 rows and changed nothing
 - ✅ When 9 new bronze rows arrived, silver read only those, added 63 new days and updated the days it already had
 - ✅ When a day is in both sources, the newest row wins (5976 archive rows and 261 forecast rows)
-- 📝 [Reflection](docs/reflection_deliverable_2.md) · [Full results and decisions](docs/design_decisions.md)
+- 📝 [Reflection](docs/reflection_deliverable_2.md)
+
+### 🏅 Deliverable 3: Gold tables
+
+- ✅ Four gold tables: `dim_city` (9 rows), `dim_date` (730 days), `fact_weather_daily` (6237 rows) and `weather_monthly` (207 rows)
+- ✅ Every fact row finds its city and its date (0 orphans). Cape Town rain for October 2026 is 43.7 mm in gold and in silver
+- ✅ November 2026 is marked as an incomplete month, and forecast days are marked
+- ✅ Gold is rebuilt from silver on each run. A second run gave the same four counts
+- 📝 [Reflection](docs/reflection_deliverable_3.md) · [Full results and decisions](docs/design_decisions.md)
 
 ---
 
@@ -99,6 +108,10 @@ Planned, not built yet: `pytest` · GitHub Actions
 5. Build silver (reads only the bronze rows it has not used yet):
    ```powershell
    docker run --rm -v C:\projects\sa_weather_pipeline:/app -v sa-ivy-cache:/root/.ivy2.5.2 sa-weather-pipeline python src/build_silver.py
+   ```
+6. Build gold (rebuilds the four tables from silver):
+   ```powershell
+   docker run --rm -v C:\projects\sa_weather_pipeline:/app -v sa-ivy-cache:/root/.ivy2.5.2 sa-weather-pipeline python src/build_gold.py
    ```
 
 Running any of these twice on the same day adds nothing.
