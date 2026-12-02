@@ -95,3 +95,29 @@ This file holds the detail behind the README. It grows with every deliverable. L
 - Tests run on a saved sample, never on the real API
 - Data lives in a mounted folder outside the container, and is never uploaded to GitHub
 - Weather only for now: ZAR exchange rates are untested, so they are a later extension
+
+## 🛡️ Deliverable 4 results
+
+| What | Result |
+|---|---|
+| Data checks | 13 checks: 8 at FAIL level and 5 at WARN level. Each counts bad rows, and 0 is PASS |
+| Check results | First run: 12 PASS and 1 WARN (4 days late). After the pipeline refreshed the data: 13 PASS |
+| Tests | 9 pytest tests on 3 saved real samples. 9 passed in 29.49 seconds in Docker |
+| CI | GitHub Actions runs the tests on every push (Python 3.12, Java 21, pyspark 4.2.0, delta-spark 4.4.1, pytest 9.2.0) |
+| Silver refresh | 18 new bronze rows read. Silver 6237 to 6309 rows (8 new days for 9 cities) |
+| Fresh run from an empty data folder | Bronze 216, silver 6309, gold 9, 730, 6309 and 216 rows, 13 PASS |
+
+### Decisions
+
+- A check counts bad rows, so 0 means PASS and any other number is a problem
+- WARN is for known problems in the data. FAIL is for a broken rule, and it makes the run stop with an error
+- The check limits are my own choices, not official standards: maximum temperature above 55, minimum below -20, rain above 500, wind above 250, and stale after 3 days
+- The 3 test samples are real Open-Meteo responses saved unchanged. They are public data under CC BY 4.0, so they are the only data files in the repository
+- Tests never call the API, so they are fast and give the same answer every time
+
+### Not known yet
+
+- Whether the API ever changes old values after publishing them
+- What happens on a day when the UTC date and the South African date are different, because `ingest_bronze.py` uses UTC and `ingest_recent.py` uses South African time
+- Whether a bronze row with an older `ingested_at` than the silver watermark would be missed
+- Whether the gold tables work well in Power BI (Project 3)

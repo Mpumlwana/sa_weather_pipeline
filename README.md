@@ -2,9 +2,28 @@
 
 > 🚧 **Status: IN PROGRESS.** Built step by step. This file lists only what has been run and checked.
 
+[![tests](https://github.com/Mpumlwana/sa_weather_pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/Mpumlwana/sa_weather_pipeline/actions/workflows/ci.yml)
+
 My second data engineering project: a daily pipeline that gets real weather data for 9 South African cities from the Open-Meteo API and keeps it in bronze, silver and gold Delta tables, with data quality checks and automated tests. It never duplicates rows when it runs twice.
 
 📖 More detail: [design decisions and full results](docs/design_decisions.md) · one reflection per deliverable in [`docs/`](docs)
+
+---
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+    A[Open-Meteo archive API<br/>history by month] --> B
+    C[Open-Meteo forecast API<br/>last 21 days] --> B
+    B[(Bronze<br/>raw JSON, never edited)] --> S[(Silver<br/>one clean row per city per day)]
+    S --> G[(Gold<br/>dim_city, dim_date,<br/>fact_weather_daily, weather_monthly)]
+    S --> Q{{Quality checks<br/>PASS / WARN / FAIL}}
+    G --> Q
+    G -.-> P[Project 3: Databricks and Power BI]
+```
+
+Bronze keeps the raw answers. Silver keeps one clean row per city per day. Gold is the star schema for Project 3. The checks read silver and gold, and a FAIL makes the run stop with an error.
 
 ---
 
@@ -12,22 +31,29 @@ My second data engineering project: a daily pipeline that gets real weather data
 
 ```
 sa_weather_pipeline/
-├── Dockerfile            # Linux image: Python 3.12, Java, PySpark, Delta
+├── Dockerfile            # Linux image: Python 3.12, Java, PySpark, Delta, pytest
 ├── .dockerignore         # Files Docker leaves out of the build
 ├── .gitignore            # Keeps secrets and data out of GitHub
 ├── README.md             # You are here
+├── run_pipeline.ps1      # Runs the 5 stages in order, stops on failure
+├── .github/workflows/
+│   └── ci.yml            # Runs the tests on every push
 ├── data/                 # Delta tables (not uploaded to GitHub)
 │   ├── bronze/           # weather_raw: raw API responses, never edited
 │   ├── silver/           # weather_daily: one clean row per city per day
-│   └── gold/             # Star schema: dim_city, dim_date, fact_weather_daily, weather_monthly
+│   └── gold/             # dim_city, dim_date, fact_weather_daily, weather_monthly
 ├── src/
 │   ├── cities.csv        # The 9 cities, one per province
 │   ├── common.py         # Shared settings and the Spark session
 │   ├── ingest_bronze.py  # History: one month per city, from January 2025
 │   ├── ingest_recent.py  # Recent days: last 21 days plus today
 │   ├── build_silver.py   # Bronze to silver: only new rows, MERGE
-│   └── build_gold.py     # Silver to gold: star schema for Project 3
-├── tests/                # Planned: automated tests
+│   ├── build_gold.py     # Silver to gold: star schema for Project 3
+│   └── checks.py         # 13 data quality checks: PASS, WARN or FAIL
+├── tests/
+│   ├── conftest.py       # Starts one Spark session for all tests
+│   ├── test_pipeline.py  # 9 tests on saved samples, no API calls
+│   └── sample/           # 3 real API responses, saved unchanged
 └── docs/                 # Reflections and design decisions
 ```
 
@@ -41,41 +67,38 @@ sa_weather_pipeline/
 | 1 | 📥 Ingest into bronze, unchanged (Python): history plus recent days | ✅ Done |
 | 2 | 🧹 Clean into silver (PySpark, Delta): one row per city per day | ✅ Done |
 | 3 | 🏅 Gold star schema and monthly summary (PySpark, Delta) | ✅ Done |
-| 4 | 🛡️ Data quality checks, tests on every push, architecture diagram | ⬜ Not Started |
+| 4 | 🛡️ Data quality checks, tests on every push, one-command run, architecture diagram | ✅ Done |
 
 ---
 
-## 🔬 Results So Far
+## 🔬 Results
 
 ### 🧪 Deliverable 0: Feasibility test
 
-- ✅ The Open-Meteo forecast and history endpoints both return data
-- ❌ Spark 4.2.0 with Delta 4.4.1 fails on Windows (needs winutils.exe), ✅ but works in a Linux Docker container
-- ✅ The data survives the container, and a second run did not duplicate rows
+- ✅ The API works. Spark 4.2.0 with Delta 4.4.1 fails on Windows (needs winutils.exe) but works in a Linux Docker container
 - 📝 [Reflection](docs/reflection_deliverable_0.md)
 
 ### 📥 Deliverable 1: Ingest into bronze
 
-- ✅ 198 history rows (22 months for 9 cities). A second run skipped 198 and added 0
-- ✅ Recent days from the forecast address (past_days=21): 9 rows per run. A second run on the same day added 0
-- ✅ Raw JSON stored unchanged. For Cape Town, 4 of 5 overlapping days matched exactly between the two sources and 1 differed by 0.1 degrees
+- ✅ 198 history rows (22 months for 9 cities) plus 9 recent rows per run. A second run adds 0. Raw JSON is stored unchanged
 - 📝 [Reflection](docs/reflection_deliverable_1.md)
 
 ### 🧹 Deliverable 2: Clean into silver
 
-- ✅ 6237 silver rows: one per city per day, 2025-01-01 to 2026-11-24, with 0 duplicates and 0 flagged rows
-- ✅ First run read 216 bronze rows and built 6174 days. A second run read 0 rows and changed nothing
-- ✅ When 9 new bronze rows arrived, silver read only those, added 63 new days and updated the days it already had
-- ✅ When a day is in both sources, the newest row wins (5976 archive rows and 261 forecast rows)
+- ✅ One row per city per day, with 0 duplicates. A second run reads 0 rows and changes nothing. When a day is in both sources, the newest row wins
 - 📝 [Reflection](docs/reflection_deliverable_2.md)
 
 ### 🏅 Deliverable 3: Gold tables
 
-- ✅ Four gold tables: `dim_city` (9 rows), `dim_date` (730 days), `fact_weather_daily` (6237 rows) and `weather_monthly` (207 rows)
-- ✅ Every fact row finds its city and its date (0 orphans). Cape Town rain for October 2026 is 43.7 mm in gold and in silver
-- ✅ November 2026 is marked as an incomplete month, and forecast days are marked
-- ✅ Gold is rebuilt from silver on each run. A second run gave the same four counts
-- 📝 [Reflection](docs/reflection_deliverable_3.md) · [Full results and decisions](docs/design_decisions.md)
+- ✅ Four gold tables with 0 orphan rows. Cape Town rain for October 2026 is 43.7 mm in gold and in silver
+- 📝 [Reflection](docs/reflection_deliverable_3.md)
+
+### 🛡️ Deliverable 4: Checks, tests and CI
+
+- ✅ 13 data checks, and all 13 PASS on the current data. 5 tests feed the checks bad data to prove each one can fail
+- ✅ 9 pytest tests on 3 saved real samples run in Docker, and GitHub Actions runs them on every push
+- ✅ Starting from an empty `data/`, `run_pipeline.ps1` built everything: 216 bronze rows, 6309 silver rows (701 days for 9 cities), gold tables of 9, 730, 6309 and 216 rows, and 13 PASS
+- 📝 [Reflection](docs/reflection_deliverable_4.md) · [Full results and decisions](docs/design_decisions.md)
 
 ---
 
@@ -85,36 +108,28 @@ sa_weather_pipeline/
 ![PySpark](https://img.shields.io/badge/PySpark-4.2.0-orange?logo=apachespark)
 ![Delta Lake](https://img.shields.io/badge/Delta_Lake-4.4.1-00ADD4)
 ![Docker](https://img.shields.io/badge/Docker-Linux_container-2496ED?logo=docker&logoColor=white)
-
-Planned, not built yet: `pytest` · GitHub Actions
+![pytest](https://img.shields.io/badge/pytest-9.2.0-0A9EDC?logo=pytest&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-CI-2088FF?logo=githubactions&logoColor=white)
 
 ---
 
-## 🚀 How to Run (so far)
+## 🚀 How to Run
 
 1. Install Docker Desktop and wait for Engine running.
 2. Build the image (first build downloads about 450 MB):
    ```powershell
    docker build -t sa-weather-pipeline .
    ```
-3. Load the history (writes to data\bronze\weather_raw, which Git ignores):
+3. Run the whole pipeline (bronze, silver, gold, checks). Data goes to `data\`, which Git ignores:
    ```powershell
-   docker run --rm -v C:\projects\sa_weather_pipeline:/app -v sa-ivy-cache:/root/.ivy2.5.2 sa-weather-pipeline python src/ingest_bronze.py
+   powershell -ExecutionPolicy Bypass -File .\run_pipeline.ps1
    ```
-4. Load the recent days (last 21 days plus today):
+4. Run the tests:
    ```powershell
-   docker run --rm -v C:\projects\sa_weather_pipeline:/app -v sa-ivy-cache:/root/.ivy2.5.2 sa-weather-pipeline python src/ingest_recent.py
-   ```
-5. Build silver (reads only the bronze rows it has not used yet):
-   ```powershell
-   docker run --rm -v C:\projects\sa_weather_pipeline:/app -v sa-ivy-cache:/root/.ivy2.5.2 sa-weather-pipeline python src/build_silver.py
-   ```
-6. Build gold (rebuilds the four tables from silver):
-   ```powershell
-   docker run --rm -v C:\projects\sa_weather_pipeline:/app -v sa-ivy-cache:/root/.ivy2.5.2 sa-weather-pipeline python src/build_gold.py
+   docker run --rm -v C:\projects\sa_weather_pipeline:/app -v sa-ivy-cache:/root/.ivy2.5.2 sa-weather-pipeline python -m pytest -q tests
    ```
 
-Running any of these twice on the same day adds nothing.
+To run one stage alone, use the same `docker run` with `python src/<name>.py`. Running the pipeline twice on the same day adds nothing.
 
 ---
 
