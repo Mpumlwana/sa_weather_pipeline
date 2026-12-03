@@ -1,6 +1,6 @@
 ﻿# 🌦️ South African Weather Pipeline
 
-> 🚧 **Status: IN PROGRESS.** Built step by step. This file lists only what has been run and checked.
+> ✅ **Status: Deliverables 0 to 4 are done.** Built step by step. This file lists only what has been run and checked. The pipeline runs with one command. A scheduled daily run is not set up yet.
 
 [![tests](https://github.com/Mpumlwana/sa_weather_pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/Mpumlwana/sa_weather_pipeline/actions/workflows/ci.yml)
 
